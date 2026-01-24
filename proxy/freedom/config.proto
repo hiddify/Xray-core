@@ -22,6 +22,11 @@ message Fragment {
   uint64 interval_max = 6;
   uint64 max_split_min = 7;
   uint64 max_split_max = 8;
+  bool fake_host = 9;
+  string host1_header = 10;
+  string host1_domain = 11;
+  string host2_header = 12;
+  string host2_domain = 13;
 }
 message Noise {
   uint64 length_min = 1;
