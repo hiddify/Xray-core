@@ -1769,7 +1769,9 @@ func (cc *ClientConn) forgetStreamID(id uint32) {
 		panic("forgetting unknown stream id")
 	}
 	cc.lastActive = time.Now()
-	if len(cc.streams) == 0 && cc.idleTimer != nil {
+	// A closed connection has no idle timer: cleanup stopped it, and set again it would keep the
+	// connection, and all it refers to, in memory for another idleTimeout.
+	if len(cc.streams) == 0 && cc.idleTimer != nil && !cc.closed {
 		cc.idleTimer.Reset(cc.idleTimeout)
 		cc.lastIdle = time.Now()
 	}
@@ -1915,6 +1917,7 @@ func (rl *clientConnReadLoop) run() error {
 	var t *time.Timer
 	if readIdleTimeout != 0 {
 		t = time.AfterFunc(readIdleTimeout, cc.healthCheck)
+		defer t.Stop()
 	}
 	for {
 		f, err := cc.fr.ReadFrame()
