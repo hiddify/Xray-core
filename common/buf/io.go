@@ -134,25 +134,37 @@ func NewReader(reader io.Reader) Reader {
 
 	_, isFile := reader.(*os.File)
 	if !isFile && useReadV() {
-		if sc, ok := reader.(syscall.Conn); ok {
-			rawConn, err := sc.SyscallConn()
-			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
-			} else {
-				var counter stats.Counter
-
-				if statConn, ok := reader.(*stat.CounterConnection); ok {
-					reader = statConn.Connection
-					counter = statConn.ReadCounter
-				}
-				return NewReadVReader(reader, rawConn, counter)
-			}
+		if r := newProxyProtocolReader(reader); r != nil {
+			return r
+		}
+		if r := newRawReader(reader); r != nil {
+			return r
 		}
 	}
 
 	return &SingleReader{
 		Reader: reader,
 	}
+}
+
+// newRawReader reads a socket many buffers at a time, also if its bytes are counted. It is nil for anything else.
+func newRawReader(reader io.Reader) Reader {
+	var counter stats.Counter
+	if statConn, ok := reader.(*stat.CounterConnection); ok {
+		// It has no SyscallConn itself.
+		reader = statConn.Connection
+		counter = statConn.ReadCounter
+	}
+	sc, ok := reader.(syscall.Conn)
+	if !ok {
+		return nil
+	}
+	rawConn, err := sc.SyscallConn()
+	if err != nil {
+		errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
+		return nil
+	}
+	return NewReadVReader(reader, rawConn, counter)
 }
 
 // NewPacketReader creates a new PacketReader based on the given reader.
