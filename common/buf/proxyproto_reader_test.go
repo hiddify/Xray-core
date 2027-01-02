@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,5 +136,44 @@ func TestCountedReader(t *testing.T) {
 	}
 	if !bytes.Equal(got, data) || counter.Value() != int64(len(data)) || largest <= Size {
 		t.Errorf("%d of %d bytes, counted %d, at most %d at a time", len(got), len(data), counter.Value(), largest)
+	}
+}
+
+// A counted UDP connection is still read packet by packet, and an empty packet does not end it.
+func TestCountedPackets(t *testing.T) {
+	server, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	conn, err := net.Dial("udp", server.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	full := strings.Repeat("x", Size)
+	for _, packet := range []string{full, "", "two", "three"} {
+		if _, err := server.WriteTo([]byte(packet), conn.LocalAddr()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := NewReader(&stat.CounterConnection{Connection: conn, ReadCounter: new(countingBytes)})
+	var got []string
+	for len(got) < 3 {
+		mb, err := reader.ReadMultiBuffer()
+		if err != nil {
+			t.Fatalf("after %d packets: %v", len(got), err)
+		}
+		if len(mb) > 1 {
+			t.Errorf("%d buffers for one packet", len(mb))
+		}
+		if !mb.IsEmpty() {
+			got = append(got, mb.String())
+		}
+		ReleaseMulti(mb)
+	}
+	if got[0] != full || got[1] != "two" || got[2] != "three" {
+		t.Errorf("%d packets, or others", len(got))
 	}
 }

@@ -155,6 +155,9 @@ func newRawReader(reader io.Reader) Reader {
 		reader = statConn.Connection
 		counter = statConn.ReadCounter
 	}
+	if !isStream(reader) {
+		return nil
+	}
 	sc, ok := reader.(syscall.Conn)
 	if !ok {
 		return nil
@@ -165,6 +168,15 @@ func newRawReader(reader io.Reader) Reader {
 		return nil
 	}
 	return NewReadVReader(reader, rawConn, counter)
+}
+
+// isStream is false for packets: an empty one is not the end, and each belongs into a Buffer of its own. A Unix socket has
+// the methods of a net.PacketConn even if it is a stream.
+func isStream(reader io.Reader) bool {
+	if conn, ok := reader.(net.PacketConn); ok {
+		return conn.LocalAddr() != nil && conn.LocalAddr().Network() == "unix"
+	}
+	return true
 }
 
 // NewPacketReader creates a new PacketReader based on the given reader.
